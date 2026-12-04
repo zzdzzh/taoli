@@ -1,142 +1,85 @@
 """
-演示模式：跨平台套利计算验证。
+Polymarket 单边价值演示。不访问网络，也不下单。
 
-无需 API Key，直接运行:
     python demo.py
 """
 
+from __future__ import annotations
+
 import sys
-from datetime import datetime, timezone
 
-from src.arbitrage import (
-    calc_arb_index,
-    calc_profit_pct,
-    detect_arbitrage,
-    find_best_quotes,
-)
-from src.converters import polymarket_price_to_odds
-from src.models import MatchOdds, OddsQuote
-from src.team_matcher import merge_matches
+from src.value_bet import ValueSettings, build_demo_board, select_value_bet, settle_pnl
 
-# Windows 控制台 UTF-8
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
 
 
-def build_sportsbook_match() -> MatchOdds:
-    """博彩公司赔率：法国 vs 西班牙"""
-    commence = datetime(2026, 7, 15, 20, 0, tzinfo=timezone.utc)
-    return MatchOdds(
-        sport="soccer_fifa_world_cup",
-        league="世界杯半决赛",
-        home_team="France",
-        away_team="Spain",
-        commence_time=commence,
-        quotes=[
-            OddsQuote("pinnacle", "home", 2.60, "France"),
-            OddsQuote("pinnacle", "draw", 3.50, "Draw"),
-            OddsQuote("pinnacle", "away", 3.00, "Spain"),
-            OddsQuote("bet365", "home", 2.40, "France"),
-            OddsQuote("bet365", "draw", 3.80, "Draw"),
-            OddsQuote("bet365", "away", 3.10, "Spain"),
-            OddsQuote("onexbet", "home", 2.55, "France"),
-            OddsQuote("onexbet", "draw", 4.20, "Draw"),
-            OddsQuote("onexbet", "away", 2.90, "Spain"),
-        ],
-    )
-
-
-def build_polymarket_match() -> MatchOdds:
-    """Polymarket 真实价格（2026-07-13 快照）"""
-    commence = datetime(2026, 7, 14, 19, 0, tzinfo=timezone.utc)
-    # bestAsk: France 0.4125, Draw 0.30, Spain 0.2925
-    return MatchOdds(
-        sport="polymarket_fifwc",
-        league="fifwc",
-        home_team="France",
-        away_team="Spain",
-        commence_time=commence,
-        quotes=[
-            OddsQuote("polymarket", "home", polymarket_price_to_odds(0.4125), "France",
-                      platform="prediction", raw_price=0.4125),
-            OddsQuote("polymarket", "draw", polymarket_price_to_odds(0.30), "Draw",
-                      platform="prediction", raw_price=0.30),
-            OddsQuote("polymarket", "away", polymarket_price_to_odds(0.2925), "Spain",
-                      platform="prediction", raw_price=0.2925),
-        ],
-    )
-
-
-def build_kalshi_match() -> MatchOdds:
-    """Kalshi 模拟价格：法国 vs 西班牙"""
-    commence = datetime(2026, 7, 14, 19, 0, tzinfo=timezone.utc)
-    # 模拟: France 38¢, Draw 30¢, Spain 29¢
-    from src.converters import kalshi_price_to_odds
-    return MatchOdds(
-        sport="kalshi_worldcup",
-        league="worldcup",
-        home_team="France",
-        away_team="Spain",
-        commence_time=commence,
-        quotes=[
-            OddsQuote("kalshi", "home", kalshi_price_to_odds(38), "France",
-                      platform="prediction", raw_price=38),
-            OddsQuote("kalshi", "draw", kalshi_price_to_odds(30), "Draw",
-                      platform="prediction", raw_price=30),
-            OddsQuote("kalshi", "away", kalshi_price_to_odds(29), "Spain",
-                      platform="prediction", raw_price=29),
-        ],
-    )
-
-
-def main():
-    total_stake = 10000.0
+def main() -> None:
+    match, cases = build_demo_board()
+    settings = ValueSettings(min_edge=0.03, kelly_fraction=0.25, max_stake_pct=0.05,
+                             fee_pct=2.0, slippage_pct=0.5)
+    bankroll = 100000.0
 
     print("=" * 60)
-    print("演示 1：纯博彩公司套利（法国 vs 西班牙）")
+    print("Polymarket 单边价值演示（离线）")
     print("=" * 60)
-    sb = build_sportsbook_match()
-    best_sb = find_best_quotes(sb)
-    s = calc_arb_index(best_sb)
-    print(f"套利指数 S = {s:.4f} | 理论收益 = {calc_profit_pct(s):.2f}%")
-    opp = detect_arbitrage(sb, total_stake, max_arb_index=0.98)
-    if opp:
-        print(opp.summary())
+    print(f"盘口: {match.home_team} vs {match.away_team}")
+    for quote in match.quotes:
+        print(f"  {quote.outcome_name:8s} 卖价 {quote.raw_price:.2f}  赔率 {quote.odds:.2f}")
+    print("优势门槛 3%，四分之一凯利，单笔不超过资金的 5%。")
+    print("押错会亏掉本金和手续费。")
+
+    taken = None
+    for forecast, label in cases:
+        print("\n" + "-" * 60)
+        print(f"{label}: {forecast.note}")
+        bet = select_value_bet(match, forecast, settings, bankroll)
+        if bet is None:
+            print("  → 不开仓：没有方向达到优势门槛")
+            continue
+        print(f"  → {bet.outcome_name} 胜率 {bet.model_prob:.1%} 卖价 {bet.ask:.2f}")
+        print(f"    扣费后优势 {bet.edge:.2%} | 模拟投入 {bet.stake:.2f} | 手续费 {bet.fee:.2f}")
+        if taken is None:
+            taken = bet
+
+    if taken is None:
+        raise SystemExit("示例里应至少有一笔达到门槛")
 
     print("\n" + "=" * 60)
-    print("演示 2：跨平台套利（博彩 + Polymarket + Kalshi）")
+    print(f"同一笔 {taken.outcome_name}，两种赛果")
     print("=" * 60)
+    win = settle_pnl(taken, taken.outcome)
+    lose = settle_pnl(taken, "away" if taken.outcome != "away" else "home")
+    print(f"  押中净利: {win:+.2f}")
+    print(f"  押错净利: {lose:+.2f}")
+    if win <= 0 or lose >= 0:
+        raise SystemExit("结算方向不对")
 
-    merged = merge_matches([
-        [build_sportsbook_match()],
-        [build_polymarket_match()],
-        [build_kalshi_match()],
-    ])
-    match = merged[0]
-    print(f"\n合并后比赛: {match.home_team} vs {match.away_team}")
-    print(f"共 {len(match.quotes)} 条报价来自 {len(set(q.bookmaker for q in match.quotes))} 个平台")
+    from pathlib import Path
+    import tempfile
 
-    best = find_best_quotes(match)
-    print("\n各结果最佳赔率（跨平台）:")
-    for outcome, q in best.items():
-        tag = " [预测市场]" if q.platform == "prediction" else ""
-        print(f"  {q.outcome_name:10s} ({outcome}): {q.bookmaker:12s}{tag} @ {q.odds:.2f}")
+    from src.paper_trade import PaperTradeEngine
+    from src.value_bet import load_forecasts
 
-    implied = calc_arb_index(best)
-    print(f"\n套利指数 S = {implied:.4f} | 理论收益 = {calc_profit_pct(implied):.2f}%")
+    state = Path(tempfile.mkdtemp()) / "paper.json"
+    engine = PaperTradeEngine(initial_bankroll=bankroll, state_path=state)
+    pos = engine.try_open_value(taken)
+    if pos is None:
+        raise SystemExit("模拟盘没有开仓")
+    lost = engine.settle(pos.id, "away" if taken.outcome != "away" else "home")
+    if lost.net_profit >= 0:
+        raise SystemExit("押错后净利应小于 0")
+    print(f"\n模拟盘押错结算: {lost.net_profit:+.2f}，余额 {engine.portfolio.bankroll:,.2f}")
 
-    cross_opp = detect_arbitrage(match, total_stake, max_arb_index=0.98)
-    if cross_opp:
-        print("\n→ 发现跨平台套利！\n")
-        print(cross_opp.summary())
-    else:
-        print("\n→ 无跨平台套利")
+    bad = Path(tempfile.mkdtemp()) / "forecasts.yaml"
+    bad.write_text(
+        "forecasts:\n  - home_team: A\n    away_team: B\n    home: 0.9\n    away: 0.9\n",
+        encoding="utf-8",
+    )
+    if load_forecasts(bad):
+        raise SystemExit("胜率之和不为 1 时不应启用")
 
-    print("\n" + "-" * 60)
-    print("价格转换参考:")
-    print(f"  Polymarket 0.30 (平局 ask) → 赔率 {polymarket_price_to_odds(0.30):.2f}")
-    from src.converters import kalshi_price_to_odds
-    print(f"  Kalshi 30¢ (平局) → 赔率 {kalshi_price_to_odds(30):.2f}")
+    print("\n演示结束。把你的胜率写进 forecasts.yaml 后运行 python main.py")
 
 
 if __name__ == "__main__":

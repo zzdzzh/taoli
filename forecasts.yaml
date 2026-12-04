@@ -1,0 +1,12 @@
+# 你自己的胜率。程序只拿这些数字去对比 Polymarket 卖价。
+# 三项之和须接近 1。enabled 为 false 时不参与扫描。
+# 不会自动下单。判断错了会亏掉该笔本金。
+
+forecasts:
+  - home_team: France
+    away_team: Spain
+    home: 0.50
+    draw: 0.26
+    away: 0.24
+    enabled: false
+    note: 示例。改成你的判断后把 enabled 改为 true

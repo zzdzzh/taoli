@@ -17,7 +17,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>跨平台套利扫描 · 实时报告</title>
+<title>Polymarket 价值预测 · 模拟报告</title>
 <meta http-equiv="refresh" content="60">
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -75,8 +75,8 @@ function toggleSidebar() {
 <button class="menu-toggle" onclick="toggleSidebar()">☰</button>
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 <div class="sidebar">
-    <h2>套利扫描</h2>
-    <div class="subtitle">Odds API + Polymarket + Kalshi + Myriad + Betfair<br>每 60 秒自动刷新页面</div>
+    <h2>价值预测</h2>
+    <div class="subtitle">只看 Polymarket 卖价，对照你在 forecasts.yaml 里写的胜率<br>每 60 秒自动刷新页面</div>
     <div class="date-group">
         <a href="/" class="{{ 'active' if not selected else '' }}">最新报告</a>
     </div>
@@ -90,7 +90,7 @@ function toggleSidebar() {
     {% endfor %}
 </div>
 <div class="content">
-{{ content|safe if content else '<div class="empty">暂无报告数据<br>请在服务器运行：python3 simulate.py live</div>' }}
+{{ content|safe if content else '<div class="empty">暂无报告数据<br>请运行：python3 simulate.py live</div>' }}
 </div>
 </body>
 </html>"""
@@ -184,7 +184,11 @@ def _list_reports() -> dict[str, list[str]]:
     for f in sorted(REPORTS_DIR.glob("*.md"), reverse=True):
         if f.name == "latest.md":
             continue
-        ts = f.stem.replace("live_paper_", "")
+        ts = f.stem
+        for prefix in ("live_paper_", "value_"):
+            if ts.startswith(prefix):
+                ts = ts[len(prefix):]
+                break
         if len(ts) >= 8:
             date_str = f"{ts[0:4]}-{ts[4:6]}-{ts[6:8]}"
             dates.setdefault(date_str, []).append(f.name)

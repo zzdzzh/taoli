@@ -1,138 +1,70 @@
-# 足球胜平负跨平台套利扫描系统
+# Polymarket 单边价值预测
 
-跨 **博彩公司**、**Polymarket**、**Kalshi** 三个平台扫描足球胜平负市场，自动合并同场比赛赔率，检测无风险套利机会。
+只用 Polymarket 的卖价，对照你自己写在 `forecasts.yaml` 里的胜率。扣费后的期望优势达到门槛，才按四分之一凯利给出模拟注码。
 
-## 支持平台
+这不是无风险套利。押错会亏掉该笔本金和手续费。程序不会向 Polymarket 自动下单，账户里的单要你自己在网页上下。
 
-| 平台 | 类型 | API | 认证 |
-|------|------|-----|------|
-| Pinnacle / Bet365 / 1xBet 等 | 博彩公司 | The Odds API | 需 API Key |
-| Polymarket | 预测市场 | Gamma API | 免费公开 |
-| Kalshi | 预测市场 | Trade API v2 | 免费公开 |
+胜率不会由程序生成。没有你的判断，扫描结果就是空的。
 
-## 核心逻辑
+## 怎么算
+
+Polymarket 卖价 `p` 换成赔率 `1/p`。扣掉滑点和手续费后：
 
 ```
-博彩公司赔率 ──┐
-Polymarket 价格 ─┼→ 球队名匹配合并 → 每结果取最高赔率 → 套利检测
-Kalshi 价格 ────┘
+优势 = 你的胜率 × 执行赔率 / (1 + 手续费) - 1
 ```
 
-**价格转换：**
-- Polymarket: 买入价 `p` (0~1) → 赔率 = `1/p`
-- Kalshi: 价格 `c` (0~100¢) → 赔率 = `100/c`
-- 博彩公司: 直接使用十进制赔率
+默认手续费 2%，滑点 0.5%，优势至少 3% 才出注。注码是四分之一凯利，并且不超过资金的 5%。同一场只留优势最大的一个方向。
 
-**套利条件：**
-
-```
-S = 1/o_home + 1/o_draw + 1/o_away
-理论收益(%) = (1/S - 1) × 100
-```
-
-默认仅当 **S < 0.98** 时报警（至少 2% 安全边际，覆盖手续费/滑点等损耗）。
-
-可在 `config.yaml` 或 `.env` 中调整 `max_arb_index`。
+`config.yaml` 里的 `value_bet` 可以改这些数。
 
 ## 快速开始
 
 ```bash
 pip install -r requirements.txt
 
-# 演示（无需 API Key）
+# 离线演示：有优势才下，并展示押中 / 押错
 python demo.py
 
-# 仅扫描预测市场（无需博彩 API Key）
-python main.py --no-sportsbooks
-
-# 全平台扫描（需配置 ODDS_API_KEY）
-copy .env.example .env
+# 编辑 forecasts.yaml，把 enabled 改为 true，填上你的胜率
 python main.py
 
-# 循环扫描 + 保存报告
-python main.py --loop --interval 60 -o reports/arb.json
+# 记入本地模拟盘并写报告
+python main.py --paper
+python simulate.py live
 ```
 
 ## 模拟盘
 
 ```bash
-# 实时数据模拟盘 + 自动生成报告（推荐）
-python simulate.py live --reset --no-sportsbooks
-
-# 场景回测（固定示例数据，无需 API）
 python simulate.py demo
-
-# 循环实时模拟
-python simulate.py run --no-sportsbooks --loop --interval 120
-
-# 查看报告
+python simulate.py live --reset
 python simulate.py report
-# 或 reports/latest.md
 ```
+
+报告页面：`python web.py`，打开 `http://127.0.0.1:8081`。
 
 ## 配置
 
-编辑 `config.yaml`：
-
-```yaml
-sources:
-  sportsbooks: true      # 博彩公司
-  polymarket: true       # Polymarket
-  kalshi: true           # Kalshi
-  polymarket_leagues:    # 扫描的 Polymarket 联赛
-    - fifwc
-    - epl
-  kalshi_leagues:        # 扫描的 Kalshi 联赛
-    - worldcup
-    - epl
-```
+胜率写在 `forecasts.yaml`。门槛、凯利比例和手续费在 `config.yaml` 的 `value_bet`。Polymarket 联赛列表仍是 `sources.polymarket_leagues`。
 
 ## 项目结构
 
 ```
 taoli/
-├── main.py              # 命令行入口
-├── demo.py              # 跨平台演示
-├── config.yaml          # 数据源 & 联赛配置
+├── main.py              # 价值扫描入口
+├── demo.py              # 离线演示
+├── forecasts.yaml       # 你的胜率
+├── config.yaml          # 门槛与联赛
 └── src/
-    ├── arbitrage.py     # 套利计算核心
-    ├── converters.py    # 预测市场价格 → 赔率
-    ├── polymarket.py    # Polymarket 接入
-    ├── kalshi.py        # Kalshi 接入
-    ├── odds_api.py      # 博彩公司接入
-    ├── team_matcher.py  # 跨平台比赛匹配
-    ├── scanner.py       # 扫描编排
-    └── models.py        # 数据模型
+    ├── value_bet.py     # 优势与注码
+    ├── polymarket.py    # Polymarket 行情
+    └── paper_trade.py   # 模拟盘
 ```
-
-## 典型套利场景
-
-预测市场与博彩公司对同一比赛的定价经常出现偏差，尤其是 **平局** 市场：
-
-- Polymarket 平局 ask = 0.30 → 赔率 3.33
-- 1xBet 平局 = 4.20
-- Pinnacle 主胜 = 2.60
-
-组合最佳赔率后可能满足套利条件。
 
 ## 注意事项
 
-- 预测市场使用 **bestAsk**（可执行买入价），不是中间价
-- 实际套利需考虑：手续费、滑点、限额、资金到账时间
-- 大赛（世界杯）流动性高但套利窗口短；小联赛偏差大但流动性低
-
-## 使用方法
-
-
-
-```
-nohup python3 main.py --loop > scan.log 2>&1 & gunicorn -w 2 -b 0.0.0.0:80 web:app > web.log 2>&1 &
-
-nohup python3 simulate.py live --loop --interval 180 > scan.log 2>&1 & gunicorn -w 2 -b 0.0.0.0:80 web:app > web.log 2>&1 &
-
-pkill -f "simulate.py"
-
-pkill -f "gunicorn"
-
-ps aux | grep -E "simulate.py|gunicorn" | grep -v grep
-```
+- 用的是可成交卖价，不是中间价
+- 优势来自你填写的胜率。胜率不准时，期望是负的
+- 模拟盘亏了，只说明这套数字在该赛果下会亏本金
+- 网页上的注码不会发到你的 Polymarket 账户

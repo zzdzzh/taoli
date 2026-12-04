@@ -297,15 +297,70 @@ class PaperTradeEngine:
         self.save()
         return pos
 
+    def try_open_value(self, bet: Any) -> Optional[PaperPosition]:
+        """按价值注开一笔单边模拟仓。同一场已有持仓则跳过。"""
+        if self._has_open_match(bet.match.home_team, bet.match.away_team, bet.match.commence_time):
+            return None
+
+        total_cost = bet.stake + bet.fee
+        if total_cost > self.portfolio.bankroll:
+            return None
+
+        self.portfolio.bankroll -= total_cost
+        leg = PaperLeg(
+            outcome=bet.outcome,
+            outcome_name=bet.outcome_name,
+            bookmaker="polymarket",
+            platform="prediction",
+            odds=bet.odds,
+            exec_odds=bet.exec_odds,
+            stake=bet.stake,
+            fee=bet.fee,
+            expected_payout=bet.stake * bet.exec_odds,
+        )
+        pos = PaperPosition(
+            id=str(uuid.uuid4())[:8],
+            home_team=bet.match.home_team,
+            away_team=bet.match.away_team,
+            league=bet.match.league,
+            commence_time=bet.match.commence_time.isoformat(),
+            arb_index=bet.edge,
+            theory_profit_pct=bet.edge * 100.0,
+            total_stake=bet.stake,
+            total_fees=bet.fee,
+            legs=[leg],
+            opened_at=_now_iso(),
+        )
+        self.portfolio.positions.append(pos)
+        self.save()
+        return pos
+
+    def _has_open_match(self, home: str, away: str, commence: datetime) -> bool:
+        key = self._match_key(home, away, commence)
+        for p in self.portfolio.positions:
+            if p.status != "open":
+                continue
+            pkey = self._match_key(
+                p.home_team, p.away_team, datetime.fromisoformat(p.commence_time),
+            )
+            if pkey == key:
+                return True
+        return False
+
     def settle(self, position_id: str, result_outcome: str) -> PaperPosition:
         """按比赛结果结算"""
         pos = next(p for p in self.portfolio.positions if p.id == position_id)
         if pos.status == "settled":
             return pos
 
-        winning = next(lg for lg in pos.legs if lg.outcome == result_outcome)
-        gross_payout = winning.stake * winning.exec_odds
-        net_profit = gross_payout - pos.total_stake - pos.total_fees
+        winning = next((lg for lg in pos.legs if lg.outcome == result_outcome), None)
+        if winning is None:
+            # 单边预测押错：没有对应腿，本金和手续费都亏掉
+            gross_payout = 0.0
+            net_profit = -pos.total_stake - pos.total_fees
+        else:
+            gross_payout = winning.stake * winning.exec_odds
+            net_profit = gross_payout - pos.total_stake - pos.total_fees
 
         pos.status = "settled"
         pos.result_outcome = result_outcome
@@ -355,11 +410,19 @@ class PaperTradeEngine:
         if open_pos:
             lines.append("\n--- 未结算持仓 ---")
             for pos in open_pos:
-                lines.append(
-                    f"  [{pos.id}] {pos.home_team} vs {pos.away_team} "
-                    f"S={pos.arb_index:.4f} 投入={pos.total_stake:.0f} "
-                    f"理论收益={pos.theory_profit_pct:.2f}%"
-                )
+                if len(pos.legs) == 1:
+                    direction = pos.legs[0].outcome_name
+                    lines.append(
+                        f"  [{pos.id}] {pos.home_team} vs {pos.away_team} "
+                        f"方向={direction} 优势={pos.theory_profit_pct:.2f}% "
+                        f"投入={pos.total_stake:.0f}"
+                    )
+                else:
+                    lines.append(
+                        f"  [{pos.id}] {pos.home_team} vs {pos.away_team} "
+                        f"S={pos.arb_index:.4f} 投入={pos.total_stake:.0f} "
+                        f"理论收益={pos.theory_profit_pct:.2f}%"
+                    )
 
         settled = [x for x in p.positions if x.status == "settled"]
         if settled:

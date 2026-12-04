@@ -2,11 +2,11 @@
 
 # ========== 数据源开关 ==========
 sources:
-  sportsbooks: true       # 博彩公司 (The Odds API)
+  sportsbooks: false      # 博彩公司 (The Odds API)。当前入口不使用
   polymarket: true        # Polymarket 预测市场
-  kalshi: true            # Kalshi 预测市场
-  myriad: true            # Myriad Markets（https://myriad.markets）
-  betfair: true           # Betfair Exchange 直连（需 BETFAIR_* 凭证）
+  kalshi: false           # Kalshi 预测市场。当前入口不使用
+  myriad: false           # Myriad Markets。当前入口不使用
+  betfair: false          # Betfair Exchange。当前入口不使用
 
   # Polymarket 联赛代码 → series_id 映射见 src/polymarket.py
   polymarket_leagues:
@@ -143,6 +143,17 @@ regions:
   - eu
   - uk
   - us                    # NBA 等美式体育
+
+# ========== Polymarket 单边价值 ==========
+# 胜率写在 forecasts.yaml。期望优势 = 胜率 × 执行赔率 / (1+手续费) - 1
+# 注码 = 资金 × kelly_fraction × 凯利比例，且不超过资金的 max_stake_pct
+value_bet:
+  min_edge: 0.03
+  kelly_fraction: 0.25
+  max_stake_pct: 0.05
+  fee_pct: 2.0
+  slippage_pct: 0.5
+  forecasts: forecasts.yaml
 
 # ========== 套利阈值 ==========
 # 套利指数 S = sum(1/odds_i)，足球含平局三项，篮球/网球仅主客两项
