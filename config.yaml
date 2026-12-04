@@ -155,6 +155,26 @@ value_bet:
   slippage_pct: 0.5
   forecasts: forecasts.yaml
 
+# ========== 每日最高气温限价单 ==========
+# 入口: python weather.py scan
+# 模型: Open-Meteo GFS 集合预报的日最高气温
+# 只做说明里写了「四舍五入到整数度」的机场盘。卖价比模型至少低 min_edge 才在卖价下方挂买单。
+# 单笔不超过 max_stake_usd。当日已实现亏损达到 daily_loss_limit_usd 就停止新挂单。
+# 默认不下单。--paper 只记本地。--live --confirm-live 才发给 Polymarket，且用 post-only。
+weather:
+  min_edge: 0.08
+  min_ask: 0.05
+  max_ask: 0.70
+  max_spread: 0.20
+  max_stake_usd: 10
+  max_edge: 0.25          # 模型比卖价高出超过这个数就不当成可下的单
+  daily_loss_limit_usd: 30
+  max_open_usd: 80
+  min_members: 20
+  skip_same_day: true
+  horizon_days: 3
+  max_pages: 6
+
 # ========== 套利阈值 ==========
 # 套利指数 S = sum(1/odds_i)，足球含平局三项，篮球/网球仅主客两项
 # S < 1 为理论套利；专业系统通常要求 S < 0.98（至少 2% 安全边际）

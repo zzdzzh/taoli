@@ -2,3 +2,5 @@ requests>=2.31.0
 python-dotenv>=1.0.0
 pyyaml>=6.0.1
 flask>=3.0.0
+# 只有 weather.py --live 会导入。扫描和 --paper 不需要密钥。
+polymarket-client>=0.21.0
