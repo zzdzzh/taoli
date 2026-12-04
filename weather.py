@@ -506,7 +506,8 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description="Polymarket 每日最高气温限价单")
     parser.add_argument("command", nargs="?", default="scan",
-                        choices=["scan", "demo", "settle", "positions"])
+                        choices=["scan", "demo", "settle", "positions", "week"])
+    parser.add_argument("--days", type=int, default=7, help="回放最近几天已结算的气温盘")
     parser.add_argument("-c", "--config", default=str(ROOT / "config.yaml"))
     parser.add_argument("--state", default="data/weather_state.json")
     parser.add_argument("--output", default=str(ROOT / "reports"))
@@ -522,6 +523,18 @@ def main() -> int:
 
     if args.command == "demo":
         return cmd_demo()
+    if args.command == "week":
+        from src.weather_backtest import render_week, run_week
+
+        trades, notes = run_week(WeatherSettings.from_config(load_config(args.config)), args.days)
+        text = render_week(trades, notes)
+        write_report_text = text
+        output = Path(args.output) if Path(args.output).is_absolute() else ROOT / args.output
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "weather_week.md").write_text(write_report_text, encoding="utf-8")
+        print(text)
+        print(f"报告已写入 {output / 'weather_week.md'}")
+        return 0
     if args.command == "positions":
         return cmd_positions(args)
     if args.command == "settle":

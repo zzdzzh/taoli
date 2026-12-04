@@ -197,6 +197,38 @@ class OrderTests(unittest.TestCase):
         ))
 
 
+class ReplayTests(unittest.TestCase):
+    def test_fill_uses_prices_after_the_decision(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        from src.weather_backtest import (
+            Print,
+            last_print_before,
+            settlement_pnl,
+            traded_at_or_below,
+            winning_label,
+        )
+
+        start = datetime(2026, 12, 2, 17, 0, tzinfo=timezone.utc)
+        points = [
+            Print(start - timedelta(hours=2), 0.40),
+            Print(start - timedelta(hours=1), 0.36),
+            Print(start + timedelta(hours=3), 0.35),
+            Print(start + timedelta(hours=30), 0.01),
+        ]
+        self.assertEqual(last_print_before(points, start, timedelta(hours=6)), 0.36)
+        end = start + timedelta(hours=20)
+        self.assertTrue(traded_at_or_below(points, start, end, 0.35))
+        self.assertFalse(traded_at_or_below(points, start, end, 0.34))
+        self.assertEqual(settlement_pnl(9.75, 25, True, True), 15.25)
+        self.assertEqual(settlement_pnl(9.75, 25, False, True), -9.75)
+        self.assertEqual(settlement_pnl(9.75, 25, True, False), 0.0)
+        self.assertEqual(winning_label([
+            {"groupItemTitle": "10°C", "outcomes": ["Yes", "No"], "outcomePrices": ["0", "1"]},
+            {"groupItemTitle": "12°C or higher", "outcomes": ["Yes", "No"], "outcomePrices": ["1", "0"]},
+        ]), "12°C or higher")
+
+
 class LiveSubmitTests(unittest.TestCase):
     def test_post_only_buy_is_what_gets_sent(self) -> None:
         from weather import submit_post_only

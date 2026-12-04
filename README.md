@@ -20,6 +20,12 @@ python weather.py settle --city Paris --date 2026-12-06 --degrees 7
 
 `scan` 只打印。`--paper` 记在 `data/weather_state.json`。报告在 `reports/weather_latest.md`。
 
+已经结算的日子可以回放。Open-Meteo 只保留最近几天的集合成员，更早的日期不会用别的预报补上。
+
+```bash
+python weather.py week
+```
+
 真下单要自己的钱包密钥，并且两个开关一起打开。没有密钥时不会发送订单。
 
 ```bash

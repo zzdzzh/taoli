@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 import requests
@@ -95,8 +96,14 @@ class WeatherFeed:
             }
         return None
 
-    def ensemble_daily(self, latitude: float, longitude: float, timezone: str) -> dict[str, Any]:
-        key = (round(latitude, 4), round(longitude, 4), timezone)
+    def ensemble_daily(
+        self,
+        latitude: float,
+        longitude: float,
+        timezone: str,
+        past_days: int = 0,
+    ) -> dict[str, Any]:
+        key = (round(latitude, 4), round(longitude, 4), timezone, past_days)
         cached = self._ensembles.get(key)
         if cached is not None:
             return cached
@@ -107,7 +114,8 @@ class WeatherFeed:
                 "longitude": longitude,
                 "daily": "temperature_2m_max",
                 "models": "gfs_seamless",
-                "forecast_days": 7,
+                "forecast_days": 1 if past_days else 7,
+                "past_days": past_days,
                 "temperature_unit": "celsius",
                 "timezone": timezone,
             },
@@ -164,6 +172,31 @@ class WeatherFeed:
                     continue
                 result[str(token_id)] = (_price(sides.get("BUY")), _price(sides.get("SELL")))
         return result
+
+
+    def prices_history(self, token_id: str) -> list[tuple[datetime, float]]:
+        """成交价时间序列。时间是 UTC。"""
+        resp = self.session.get(
+            f"{CLOB_URL}/prices-history",
+            params={"market": token_id, "interval": "max", "fidelity": 60},
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        points: list[tuple[datetime, float]] = []
+        for item in resp.json().get("history") or []:
+            raw = item.get("p")
+            stamp = item.get("t")
+            if raw is None or stamp is None:
+                continue
+            try:
+                price = float(raw)
+                moment = datetime.fromtimestamp(int(stamp), timezone.utc)
+            except (TypeError, ValueError, OSError):
+                continue
+            if 0 < price < 1:
+                points.append((moment, price))
+        points.sort(key=lambda item: item[0])
+        return points
 
 
 def yes_token_id(market: dict[str, Any]) -> str | None:
